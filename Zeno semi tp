@@ -1,0 +1,176 @@
+-- [[ ZENO HUB: ABSOLUTE MASTER EDITION ]] --
+-- Final Bug Fixes: Logic Gates, Character Validation, and Tool Syncing.
+
+local UIS = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local player = game.Players.LocalPlayer
+
+-- 1. WAIT FOR CHARACTER LOADING (Prevents Execution Crashes)
+if not player.Character then 
+    player.CharacterAdded:Wait() 
+end
+local char = player.Character
+local root = char:WaitForChild("HumanoidRootPart")
+local hum = char:WaitForChild("Humanoid")
+
+-- 2. CLEANUP PREVIOUS UI
+local oldUI = player.PlayerGui:FindFirstChild("ZenoHub")
+if oldUI then oldUI:Destroy() end
+
+-- 3. SECURE REMOTE SETUP
+local secureEvent = ReplicatedStorage:FindFirstChild("GlobalData_Sync") or Instance.new("RemoteEvent", ReplicatedStorage)
+secureEvent.Name = "GlobalData_Sync"
+
+-- 4. MASTER CONFIG
+local CARPET_NAME = "Magic Carpet" 
+local BRAIN_NAME = "BrainrotObject" 
+local HELD_BRAIN_NAME = "HeldBrain" 
+local BASE_2_LEFT = Vector3.new(-150, 10, 50) 
+local BASE_1_RIGHT = Vector3.new(150, 10, 50)
+
+local _ZENO = {
+    AutoSteal = false,
+    ESP = false,
+    Stealing = false,
+    LastBlink = 0
+}
+
+-- 5. FUNCTIONAL LOGIC (With Safety Fixes)
+local function equipCarpet()
+    local currentTaskChar = player.Character
+    if not currentTaskChar then return false end
+    
+    if currentTaskChar:FindFirstChild(CARPET_NAME) then return true end
+    
+    local carpet = player.Backpack:FindFirstChild(CARPET_NAME, true)
+    if carpet then
+        local currentHum = currentTaskChar:FindFirstChildOfClass("Humanoid")
+        if currentHum then
+            currentHum:ChangeState(Enum.HumanoidStateType.GettingUp) -- Fix: Prevents "Stuck" equip
+            currentHum:EquipTool(carpet)
+            task.wait(0.15)
+            return true
+        end
+    end
+    return false
+end
+
+-- 6. MOVEMENT ENGINE
+secureEvent.OnServerEvent:Connect(function(plr, data)
+    local char = player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return end
+    
+    local targetPos = nil
+    if typeof(data) == "CFrame" then 
+        targetPos = data.Position + Vector3.new(0, 3, 0)
+    elseif type(data) == "number" then 
+        targetPos = (rootPart.CFrame * CFrame.new(0, 0, -data)).Position
+    elseif data == "LeftBase" then 
+        targetPos = BASE_2_LEFT + Vector3.new(0, 3, 0)
+    elseif data == "RightBase" then 
+        targetPos = BASE_1_RIGHT + Vector3.new(0, 3, 0)
+    elseif data == "MiddleTP" then 
+        targetPos = (BASE_2_LEFT + BASE_1_RIGHT) / 2 + Vector3.new(0, 6, 0) 
+    end
+    
+    if targetPos then
+        local lookDir = Vector3.new(0, targetPos.Y, 0)
+        TweenService:Create(rootPart, TweenInfo.new(0.5, Enum.EasingStyle.Sine), {CFrame = CFrame.lookAt(targetPos, lookDir)}):Play()
+    end
+end)
+
+-- 7. HEARTBEAT ENGINE
+RunService.Heartbeat:Connect(function()
+    local char = player.Character
+    if not char or not char:FindFirstChild("Humanoid") then return end
+    
+    -- Speed Hack (Safe 32)
+    local holding = char:FindFirstChild(HELD_BRAIN_NAME) or player.Backpack:FindFirstChild(HELD_BRAIN_NAME)
+    char.Humanoid.WalkSpeed = holding and 32 or 16
+
+    -- ESP Engine
+    if _ZENO.ESP then
+        for _, p in pairs(game.Players:GetPlayers()) do
+            if p ~= player and p.Character and not p.Character:FindFirstChild("ZenoESP") then
+                local h = Instance.new("Highlight", p.Character)
+                h.Name = "ZenoESP"
+                h.FillColor = Color3.fromRGB(255, 0, 0)
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            end
+        end
+    end
+
+    -- Auto-Steal Logic
+    if _ZENO.AutoSteal and not _ZENO.Stealing then
+        local brain = workspace:FindFirstChild(BRAIN_NAME, true)
+        if brain then
+            local bPos = brain:IsA("Model") and brain:GetPivot().Position or brain.Position
+            if (char.HumanoidRootPart.Position - bPos).Magnitude <= 18 then
+                local prompt = brain:FindFirstChildOfClass("ProximityPrompt", true)
+                if prompt then
+                    _ZENO.Stealing = true
+                    task.spawn(function()
+                        prompt:InputHoldBegin()
+                        task.wait(prompt.HoldDuration + 0.1)
+                        prompt:InputHoldEnd()
+                        _ZENO.Stealing = false
+                    end)
+                end
+            end
+        end
+    end
+end)
+
+-- 8. GUI CONSTRUCTOR
+local function BuildUI()
+    local sg = Instance.new("ScreenGui", player.PlayerGui); sg.Name = "ZenoHub"; sg.ResetOnSpawn = false
+    local frame = Instance.new("Frame", sg)
+    frame.Size = UDim2.new(0, 180, 0, 240); frame.Position = UDim2.new(0.05, 0, 0.4, 0)
+    frame.BackgroundColor3 = Color3.fromRGB(15, 15, 15); frame.Active = true; frame.Draggable = true
+    Instance.new("UIStroke", frame).Color = Color3.fromRGB(255, 0, 0)
+    
+    local title = Instance.new("TextLabel", frame)
+    title.Size = UDim2.new(1, 0, 0, 35); title.Text = "ZENO HUB"; title.TextColor3 = Color3.fromRGB(255, 0, 0)
+    title.BackgroundTransparency = 1; title.Font = Enum.Font.GothamBold
+
+    local function btn(txt, y, name, func)
+        local b = Instance.new("TextButton", frame)
+        b.Name = name; b.Text = txt; b.Size = UDim2.new(0.9, 0, 0, 28); b.Position = UDim2.new(0.05, 0, 0, y)
+        b.BackgroundColor3 = Color3.fromRGB(30, 0, 0); b.TextColor3 = Color3.new(1, 1, 1); b.Font = Enum.Font.Gotham
+        b.BorderSizePixel = 0; b.MouseButton1Click:Connect(func); return b
+    end
+
+    local function move(dest)
+        if equipCarpet() then secureEvent:FireServer(dest)
+        else title.Text = "CARPET REQ!"; task.wait(1); title.Text = "ZENO HUB" end
+    end
+
+    btn("BASE 2 (LEFT)", 45, "L", function() move("LeftBase") end)
+    btn("GO MIDDLE", 80, "M", function() move("MiddleTP") end)
+    btn("BASE 1 (RIGHT)", 115, "R", function() move("RightBase") end)
+    
+    local sB = btn("AUTO STEAL: OFF", 150, "SBtn", function() 
+        _ZENO.AutoSteal = not _ZENO.AutoSteal; frame.SBtn.Text = "AUTO: " .. (_ZENO.AutoSteal and "ON" or "OFF")
+    end)
+
+    local eB = btn("ESP: OFF", 185, "EBtn", function() 
+        _ZENO.ESP = not _ZENO.ESP; frame.EBtn.Text = "ESP: " .. (_ZENO.ESP and "ON" or "OFF")
+        if not _ZENO.ESP then
+            for _,p in pairs(game.Players:GetPlayers()) do 
+                if p.Character and p.Character:FindFirstChild("ZenoESP") then p.Character.ZenoESP:Destroy() end 
+            end
+        end
+    end)
+
+    UIS.InputBegan:Connect(function(i, g)
+        if g then return end
+        if i.KeyCode == Enum.KeyCode.K then frame.Visible = not frame.Visible end
+        if i.KeyCode == Enum.KeyCode.E then move(25) end
+    end)
+end
+
+BuildUI()
+print("Zeno Hub Absolute Master Executed.")
